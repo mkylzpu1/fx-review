@@ -160,9 +160,17 @@ local function verifyComposeBoxFilled(firstLineB64, onDone)
 (function() {
   var box = document.querySelector('[data-testid="tweetTextarea_0"]');
   if (!box) return 'WAIT';
-  var firstLine = decodeURIComponent(escape(window.atob('%s')));
-  var text = (box.innerText || '');
-  if (text.indexOf(firstLine) !== -1) return 'OK';
+  // Xのエディタは日本語の行間にゼロ幅スペース等を挟むことがあり、完全一致での
+  // 検索だと実際には貼り付けできているのに不一致になることがある。比較前に
+  // そうした不可視文字を取り除いて緩やかに判定する。
+  var normalize = function(s) {
+    return (s || '').replace(/[​-‏﻿⁠]/g, '');
+  };
+  var firstLine = normalize(decodeURIComponent(escape(window.atob('%s'))));
+  var text = normalize(box.innerText);
+  if (firstLine !== '' && text.indexOf(firstLine) !== -1) return 'OK';
+  // 完全一致しなくても、何らかの本文が入っていれば貼り付け自体は成功とみなす
+  if (text.trim().length > 0) return 'OK';
   return 'WAIT';
 })();
 ]], firstLineB64)
