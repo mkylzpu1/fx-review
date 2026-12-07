@@ -6,6 +6,7 @@ import { PERIODS } from "@/features/stats/utils/period";
 import { toast } from "@/stores/toastStore";
 import { type CustomDateRange, useExport } from "../hooks/useExport";
 import { BlogZipPanel } from "../blog/BlogZipPanel";
+import { X100Panel } from "../x100/X100Panel";
 import type { ExportFormat, Include, IncludeKey } from "../types";
 import { downloadText } from "../utils/download";
 import { DEFAULT_INCLUDE, FORMATS, INCLUDES, PREVIEW_CHARS } from "../utils/options";
@@ -40,6 +41,7 @@ export function ExportPage() {
   );
 
   const [showBlog, setShowBlog] = useState(false);
+  const [showX100, setShowX100] = useState(false);
   const toggle = (k: IncludeKey) => setInclude((p) => ({ ...p, [k]: !p[k] }));
 
   const copy = async () => {
@@ -219,6 +221,17 @@ export function ExportPage() {
           ブログ用zip {showBlog ? "▲" : "▼"}
         </button>
         {showBlog && <BlogZipPanel />}
+      </div>
+
+      <div className="space-y-2">
+        <button
+          className="btn"
+          aria-expanded={showX100}
+          onClick={() => setShowX100((v) => !v)}
+        >
+          X投稿文（100日チャレンジ） {showX100 ? "▲" : "▼"}
+        </button>
+        {showX100 && <X100Panel />}
       </div>
     </div>
   );
