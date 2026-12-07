@@ -37,21 +37,21 @@ export function buildPrompt(stats: DayStats): string {
 - 売買の推奨・断定・「必ず」「絶対」などの表現は使わない。
 
 # 出力フォーマット（厳守・この構造を変えない）
-初心者FXトレーダーの100日チャレンジ
-【Day${stats.dayNumber}/${CHALLENGE_TOTAL_DAYS}】${monthDay(stats.date)} トレード結果
-💰損益: ${signedYen(stats.dailyPnlJpy)}（累計: ${signedYen(stats.cumulativePnlJpy)}）
+FX100日チャレンジ
+Day${stats.dayNumber}/${CHALLENGE_TOTAL_DAYS} (${monthDay(stats.date)})
+💰${signedYen(stats.dailyPnlJpy)}（累計${signedYen(stats.cumulativePnlJpy)}）
 
 （徳さんの一言コメント：2〜3文。大阪弁。）
 
-詳しい振り返りはプロフ記載のリンクから
-#FX #FX初心者 #トレード記録
+振り返り→プロフのリンク
+#FX #トレード記録
 
 # ルール
 - 1〜3行目（ヘッダー部分）と最後の2行（フッター・ハッシュタグ）は上の値のとおり出力する。計算し直さない。変更しない。
 - 徳さんのコメントは、CSVの中で一番印象的なトレード1件だけを取り上げる。複数件あっても1件に絞る。
 - コメントはCSVの pair・rationale_memo・insight・next_rule を根拠にする。CSVにない出来事・数字・通貨ペアは創作しない。
 - 損益・累計以外の数字（pips・価格など）はコメントに書かない。
-- 投稿全体を全角換算で120字程度に収める。
+- 投稿全体を全角換算で140字以内に収める（Xの無料アカウントの投稿上限）。
 - 出力は投稿文のみ。説明・前置き・コメントは書かない。
 
 # データ（CSV。1行目はヘッダー）
