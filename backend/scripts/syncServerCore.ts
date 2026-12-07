@@ -11,6 +11,11 @@ import {
   ShareUploadFailed,
   type PublishResult,
 } from "../src/services/share/kvPublisher";
+import {
+  GeminiNotConfigured,
+  GeminiRequestFailed,
+  type GenerateX100PostInput,
+} from "../src/services/gemini/geminiX100";
 import type { SyncSummary } from "./syncRunner";
 
 export const ALLOWED_ORIGINS = new Set([
@@ -21,6 +26,8 @@ export const ALLOWED_ORIGINS = new Set([
 const MAX_BODY_BYTES = 1024;
 /** 評価用HTML（数百KB）を受けるための上限 */
 const MAX_SHARE_BODY_BYTES = 9 * 1024 * 1024;
+/** 指示書＋CSV（長くても数十KB程度）を受けるための上限 */
+const MAX_GEMINI_BODY_BYTES = 256 * 1024;
 
 /** days を指定すると直近N日分、tradeId を指定するとそのトレードの時間帯分、どちらも無ければ全トレードの時間帯分 */
 export type RunSync = (opts: {
@@ -33,6 +40,9 @@ const UUID_RE =
 
 /** 評価用HTMLを公開して、見せるURLを返す（設定が無いときは ShareNotConfigured を投げる） */
 export type PublishShare = (html: string) => Promise<PublishResult>;
+
+/** 100日チャレンジのX投稿文をGeminiに生成させる（設定が無いときは GeminiNotConfigured を投げる） */
+export type GenerateX100Post = (input: GenerateX100PostInput) => Promise<string>;
 
 function readBody(
   req: http.IncomingMessage,
@@ -58,6 +68,7 @@ function readBody(
 export function createSyncServer(
   run: RunSync,
   publish?: PublishShare,
+  generateX100Post?: GenerateX100Post,
 ): http.Server {
   let running = false;
 
@@ -79,7 +90,7 @@ export function createSyncServer(
       res.end(JSON.stringify(body));
     };
 
-    if (req.url !== "/sync" && req.url !== "/share")
+    if (req.url !== "/sync" && req.url !== "/share" && req.url !== "/gemini-x100")
       return send(404, { ok: false, message: "not found" });
     if (!allowed) return send(403, { ok: false, message: "forbidden origin" });
     if (req.method === "OPTIONS") return send(204, {});
@@ -121,6 +132,63 @@ export function createSyncServer(
       }
       return;
     }
+
+    // 100日チャレンジのX投稿文生成（Gemini）。同期とは別の処理。同時に動いてもよい
+    if (req.url === "/gemini-x100") {
+      let parsed: { promptAndCsv?: unknown; revision?: unknown };
+      try {
+        const text = await readBody(req, MAX_GEMINI_BODY_BYTES);
+        parsed = JSON.parse(text) as typeof parsed;
+      } catch {
+        return send(400, {
+          ok: false,
+          message: "リクエストを読めませんでした",
+        });
+      }
+      if (typeof parsed.promptAndCsv !== "string" || !parsed.promptAndCsv)
+        return send(400, { ok: false, message: "promptAndCsv がありません" });
+      let revision: GenerateX100PostInput["revision"];
+      if (parsed.revision !== undefined) {
+        const r = parsed.revision as {
+          previousText?: unknown;
+          instruction?: unknown;
+        };
+        if (
+          typeof r.previousText !== "string" ||
+          !r.previousText ||
+          typeof r.instruction !== "string" ||
+          !r.instruction
+        )
+          return send(400, {
+            ok: false,
+            message: "revision には previousText と instruction が必要です",
+          });
+        revision = { previousText: r.previousText, instruction: r.instruction };
+      }
+      if (!generateX100Post)
+        return send(503, {
+          ok: false,
+          message:
+            "Geminiの設定がまだです。backend/.env.local に GEMINI_API_KEY を書いて、サーバーを再起動してください",
+        });
+      try {
+        const text = await generateX100Post({
+          promptAndCsv: parsed.promptAndCsv,
+          revision,
+        });
+        send(200, { ok: true, text });
+      } catch (e) {
+        send(e instanceof GeminiNotConfigured ? 503 : 502, {
+          ok: false,
+          message:
+            e instanceof GeminiRequestFailed || e instanceof GeminiNotConfigured
+              ? e.message
+              : "生成できませんでした",
+        });
+      }
+      return;
+    }
+
     if (running)
       return send(409, {
         ok: false,

@@ -181,3 +181,93 @@ describe("評価用HTMLの公開（/share）", () => {
     expect(publish.mock.calls[0][0]).toHaveLength(big.length);
   });
 });
+
+describe("100日チャレンジのX投稿文生成（/gemini-x100）", () => {
+  const gen = vi.fn().mockResolvedValue("生成された投稿文");
+
+  async function startGemini(fn?: typeof gen) {
+    const server = createSyncServer(vi.fn(), undefined, fn);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    close = () => new Promise((r) => server.close(() => r()));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/gemini-x100`;
+  }
+
+  it("許可したオリジンからのPOSTで生成し、テキストを返す", async () => {
+    gen.mockClear();
+    const url = await startGemini(gen);
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({ promptAndCsv: "PROMPT+CSV" }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, text: "生成された投稿文" });
+    expect(gen).toHaveBeenCalledWith({
+      promptAndCsv: "PROMPT+CSV",
+      revision: undefined,
+    });
+  });
+
+  it("revision（前回結果＋修正指示）を渡せる", async () => {
+    gen.mockClear();
+    const url = await startGemini(gen);
+    await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({
+        promptAndCsv: "PROMPT+CSV",
+        revision: { previousText: "前回の文", instruction: "もっと短く" },
+      }),
+    });
+    expect(gen).toHaveBeenCalledWith({
+      promptAndCsv: "PROMPT+CSV",
+      revision: { previousText: "前回の文", instruction: "もっと短く" },
+    });
+  });
+
+  it("許可していないオリジンは403。promptAndCsvが無い・revisionが不完全なら400", async () => {
+    const url = await startGemini(gen);
+    const bad = await post(url, {
+      origin: "http://evil.example",
+      body: JSON.stringify({ promptAndCsv: "x" }),
+    });
+    expect(bad.status).toBe(403);
+
+    const empty = await post(url, { origin: ORIGIN, body: "{}" });
+    expect(empty.status).toBe(400);
+
+    const badRevision = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({
+        promptAndCsv: "x",
+        revision: { previousText: "前回の文" },
+      }),
+    });
+    expect(badRevision.status).toBe(400);
+  });
+
+  it("設定が無いときは、設定の場所を案内して503", async () => {
+    const url = await startGemini(undefined);
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({ promptAndCsv: "x" }),
+    });
+    expect(res.status).toBe(503);
+    const json = (await res.json()) as { message: string };
+    expect(json.message).toContain(".env.local");
+  });
+
+  it("生成に失敗したときは502で、理由の文面を返す", async () => {
+    const { GeminiRequestFailed } =
+      await import("../../../src/services/gemini/geminiX100");
+    const url = await startGemini(
+      vi.fn().mockRejectedValue(new GeminiRequestFailed("鍵が使えません")),
+    );
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({ promptAndCsv: "x" }),
+    });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { message: string }).message).toBe(
+      "鍵が使えません",
+    );
+  });
+});
