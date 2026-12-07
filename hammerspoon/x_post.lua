@@ -141,8 +141,20 @@ local function clickPostButton(onDone)
 (function() {
   var btn = document.querySelector('[data-testid="tweetButtonInline"]')
     || document.querySelector('[data-testid="tweetButton"]');
+  if (!btn) {
+    // フォールバック: data-testidが見つからない場合、表示テキストで探す
+    // （インテントURLのモーダル表示など、別バリエーションの可能性に備える）
+    var candidates = document.querySelectorAll('div[role="button"], button');
+    for (var i = 0; i < candidates.length; i++) {
+      var label = (candidates[i].innerText || '').trim();
+      if (label === 'Post' || label === 'ポスト' || label === 'Tweet' || label === 'ツイート') {
+        btn = candidates[i];
+        break;
+      }
+    }
+  }
   if (!btn) return 'WAIT';
-  if (btn.getAttribute('aria-disabled') === 'true') return 'WAIT';
+  if (btn.getAttribute('aria-disabled') === 'true' || btn.disabled) return 'WAIT';
   btn.click();
   return 'OK';
 })();
@@ -250,6 +262,9 @@ local function runPostJob(jobId, text)
           return
         end
 
+        -- 文字数判定（インテントURL読込直後のローディング表示）が落ち着くのを
+        -- 少し待ってからボタンをクリックする
+        hs.timer.doAfter(0.6, function()
         clickPostButton(function(ok2, msg2)
           if not ok2 then
             finishJobError(
@@ -273,6 +288,7 @@ local function runPostJob(jobId, text)
               finishJobDone(jobId)
             end)
           end)
+        end)
         end)
       end)
     end)
