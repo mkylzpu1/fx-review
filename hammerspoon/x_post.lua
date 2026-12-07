@@ -116,12 +116,12 @@ end
 --
 -- Xの投稿欄はReactベースのリッチエディタ（Lexical）で、textContentやvalueを
 -- 直接書き換えても入力が反映されない（Reactの内部状態と同期しない）。
--- document.execCommand('insertText', ...) はブラウザのネイティブな入力経路を
--- 通るため、こうしたエディタでも正しく反映される。
 --
--- ただし insertText に改行（\n）を含む文字列をまとめて渡しても、Lexical側は
--- 改行として扱わずスペースに潰してしまう。改行は行ごとに insertText したうえで
--- 'insertParagraph'（Enterキー相当）を挟むことで、実際の改行として反映させる。
+-- document.execCommand('insertText'/'insertParagraph', ...) は改行を認識せず、
+-- Enterキー相当も拾わないことが分かった（実際には1行に潰れる）。
+-- 一方、人がコピー&ペーストで改行入りテキストを貼ると正しく複数行になる。
+-- Lexicalはペースト（paste イベント）側で改行をきちんと解釈して段落分けする
+-- ため、ここでは ClipboardEvent('paste') を合成して貼り付けを再現する。
 ------------------------------------------------------------
 local function fillComposeBox(text, onDone)
   local b64 = hs.base64.encode(text)
@@ -134,21 +134,39 @@ local function fillComposeBox(text, onDone)
   document.execCommand('selectAll', false, null);
   document.execCommand('delete', false, null);
   var decoded = decodeURIComponent(escape(window.atob('%s')));
-  var lines = decoded.split('\n');
-  for (var i = 0; i < lines.length; i++) {
-    if (i > 0) {
-      var okBreak = document.execCommand('insertParagraph', false, null);
-      if (!okBreak) return 'ERROR:改行に失敗しました（ブラウザが対応していません）';
-    }
-    if (lines[i].length > 0) {
-      var okText = document.execCommand('insertText', false, lines[i]);
-      if (!okText) return 'ERROR:入力に失敗しました（ブラウザが対応していません）';
-    }
+  if (typeof DataTransfer === 'undefined' || typeof ClipboardEvent === 'undefined') {
+    return 'ERROR:このブラウザは貼り付けの合成に対応していません';
   }
+  var dt = new DataTransfer();
+  dt.setData('text/plain', decoded);
+  var evt = new ClipboardEvent('paste', {
+    clipboardData: dt,
+    bubbles: true,
+    cancelable: true
+  });
+  box.dispatchEvent(evt);
   return 'OK';
 })();
 ]], b64)
   waitAndRun(checkJS, CONFIG.pollTimeout, onDone)
+end
+
+------------------------------------------------------------
+-- 貼り付け（paste）が実際に反映されたか確認する。
+-- 1行目のテキストが含まれていれば入力できたとみなす（改行の有無までは見ない）。
+------------------------------------------------------------
+local function verifyComposeBoxFilled(firstLineB64, onDone)
+  local checkJS = string.format([[
+(function() {
+  var box = document.querySelector('[data-testid="tweetTextarea_0"]');
+  if (!box) return 'WAIT';
+  var firstLine = decodeURIComponent(escape(window.atob('%s')));
+  var text = (box.innerText || '');
+  if (text.indexOf(firstLine) !== -1) return 'OK';
+  return 'WAIT';
+})();
+]], firstLineB64)
+  waitAndRun(checkJS, 5.0, onDone)
 end
 
 ------------------------------------------------------------
@@ -268,28 +286,42 @@ local function runPostJob(jobId, text)
           return
         end
 
+        local firstLine = text:match("^[^\n]*") or text
+        local firstLineB64 = hs.base64.encode(firstLine)
+
         hs.timer.doAfter(0.3, function()
-          clickPostButton(function(ok2, msg2)
-            if not ok2 then
+          verifyComposeBoxFilled(firstLineB64, function(okV, _msgV)
+            if not okV then
               finishJobError(
                 jobId,
-                "投稿ボタンを押せませんでした（" .. msg2:gsub("ERROR:", "")
-                  .. "）。セッション切れ、または画面構成の変更の可能性があります。"
+                "投稿欄への貼り付けを確認できませんでした。"
+                  .. "Xの画面構成が変わった可能性があります。"
               )
               return
             end
 
-            waitForPostConfirmed(function(ok3, msg3)
-              if not ok3 then
+            clickPostButton(function(ok2, msg2)
+              if not ok2 then
                 finishJobError(
                   jobId,
-                  "投稿ボタンは押しましたが、完了を確認できませんでした。"
-                    .. "Xの画面を確認し、投稿されていなければもう一度試してください。"
+                  "投稿ボタンを押せませんでした（" .. msg2:gsub("ERROR:", "")
+                    .. "）。セッション切れ、または画面構成の変更の可能性があります。"
                 )
                 return
               end
-              focusAppTab(function(_focused)
-                finishJobDone(jobId)
+
+              waitForPostConfirmed(function(ok3, _msg3)
+                if not ok3 then
+                  finishJobError(
+                    jobId,
+                    "投稿ボタンは押しましたが、完了を確認できませんでした。"
+                      .. "Xの画面を確認し、投稿されていなければもう一度試してください。"
+                  )
+                  return
+                end
+                focusAppTab(function(_focused)
+                  finishJobDone(jobId)
+                end)
               end)
             end)
           end)
