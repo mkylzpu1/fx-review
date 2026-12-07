@@ -1,0 +1,155 @@
+/**
+ * 100日チャレンジのX投稿文を、Gemini APIに生成させる。
+ * 鍵（APIキー）は手元の backend/.env.local にだけ置く。AWSのLambdaでは動かさない（手元の同期サーバー用）。
+ * 考え方は kvPublisher.ts と同じ（鍵を画面側に渡さず、手元のサーバーだけが持つ）。
+ */
+
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+export interface GeminiConfig {
+  apiKey: string;
+  model: string;
+}
+
+/** 公開の設定が足りない（.env.local に書かれていない）とき */
+export class GeminiNotConfigured extends Error {}
+/** 生成の依頼が通らなかった（Gemini側のエラー・ネットワーク断など） */
+export class GeminiRequestFailed extends Error {}
+
+export const GEMINI_ENV_KEYS = ["GEMINI_API_KEY"] as const;
+
+/** 環境変数から設定を読む。APIキーが無ければ null */
+export function loadGeminiConfig(
+  env: Record<string, string | undefined> = process.env,
+): GeminiConfig | null {
+  const apiKey = (env.GEMINI_API_KEY ?? "").trim();
+  if (!apiKey) return null;
+  const model = (env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
+  return { apiKey, model };
+}
+
+export interface GenerateX100PostInput {
+  /** buildPrompt() + buildCsv() を連結したテキスト（指示書＋CSV） */
+  promptAndCsv: string;
+  /** ユーザーが却下して修正を求めた場合、その指示と直前の生成結果 */
+  revision?: {
+    previousText: string;
+    instruction: string;
+  };
+}
+
+/** Gemini へ渡す最終的なユーザーテキストを組み立てる */
+export function buildGeminiUserText(input: GenerateX100PostInput): string {
+  if (!input.revision) return input.promptAndCsv;
+  return `${input.promptAndCsv}
+
+# 前回の生成結果
+${input.revision.previousText}
+
+# 修正指示（ユーザーからの却下理由）
+${input.revision.instruction}
+
+上記の修正指示に従って、前回の生成結果を書き直してください。出力フォーマット・ルールは最初の指示書のとおりです。出力は投稿文のみ。`;
+}
+
+interface GeminiApiResponse {
+  candidates?: {
+    content?: { parts?: { text?: string }[] };
+    finishReason?: string;
+  }[];
+  promptFeedback?: { blockReason?: string };
+}
+
+/** 生成結果の前後の空白・コードフェンス・囲み引用符を落とす */
+export function cleanGeneratedText(raw: string): string {
+  let text = raw.trim();
+  text = text.replace(/^```[a-zA-Z]*\n?/, "").replace(/\n?```$/, "");
+  text = text.trim();
+  if (
+    text.length >= 2 &&
+    ((text.startsWith('"') && text.endsWith('"')) ||
+      (text.startsWith("「") && text.endsWith("」")))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+  return text;
+}
+
+/**
+ * Gemini APIを呼び出し、100日チャレンジ用のX投稿文を1件生成する。
+ * promptAndCsv（指示書＋CSV）に、却下時は修正指示と前回の生成結果も添えて渡す。
+ */
+export async function generateX100Post(
+  input: GenerateX100PostInput,
+  cfg: GeminiConfig,
+  deps: { fetchFn?: typeof fetch } = {},
+): Promise<string> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const userText = buildGeminiUserText(input);
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+
+  let res: Response;
+  try {
+    res = await fetchFn(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: userText }] }],
+        generationConfig: { temperature: 0.7 },
+      }),
+    });
+  } catch {
+    throw new GeminiRequestFailed(
+      "Geminiに接続できませんでした。ネットワークを確認してください",
+    );
+  }
+
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const json = (await res.json()) as { error?: { message?: string } };
+      detail = json.error?.message ?? "";
+    } catch {
+      // 本文が読めなくても、ステータスだけで伝える
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new GeminiRequestFailed(
+        "Geminiの鍵（APIキー）が使えません。GEMINI_API_KEY を確認してください",
+      );
+    }
+    if (res.status === 429) {
+      throw new GeminiRequestFailed(
+        "Geminiのレート制限に達しました。しばらく待ってから試してください",
+      );
+    }
+    if (res.status >= 500) {
+      throw new GeminiRequestFailed(
+        "Geminiが一時的に利用できません（障害の可能性）。しばらく待ってから試してください",
+      );
+    }
+    throw new GeminiRequestFailed(
+      `Geminiへの依頼に失敗しました（${res.status}${detail ? `: ${detail}` : ""}）`,
+    );
+  }
+
+  let json: GeminiApiResponse;
+  try {
+    json = (await res.json()) as GeminiApiResponse;
+  } catch {
+    throw new GeminiRequestFailed("Geminiの応答を読めませんでした");
+  }
+
+  if (json.promptFeedback?.blockReason) {
+    throw new GeminiRequestFailed(
+      `Geminiが内容を生成しませんでした（理由: ${json.promptFeedback.blockReason}）`,
+    );
+  }
+
+  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new GeminiRequestFailed("Geminiから投稿文を取得できませんでした");
+  }
+
+  return cleanGeneratedText(text);
+}
