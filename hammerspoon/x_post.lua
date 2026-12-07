@@ -118,6 +118,10 @@ end
 -- 直接書き換えても入力が反映されない（Reactの内部状態と同期しない）。
 -- document.execCommand('insertText', ...) はブラウザのネイティブな入力経路を
 -- 通るため、こうしたエディタでも正しく反映される。
+--
+-- ただし insertText に改行（\n）を含む文字列をまとめて渡しても、Lexical側は
+-- 改行として扱わずスペースに潰してしまう。改行は行ごとに insertText したうえで
+-- 'insertParagraph'（Enterキー相当）を挟むことで、実際の改行として反映させる。
 ------------------------------------------------------------
 local function fillComposeBox(text, onDone)
   local b64 = hs.base64.encode(text)
@@ -130,8 +134,17 @@ local function fillComposeBox(text, onDone)
   document.execCommand('selectAll', false, null);
   document.execCommand('delete', false, null);
   var decoded = decodeURIComponent(escape(window.atob('%s')));
-  var ok = document.execCommand('insertText', false, decoded);
-  if (!ok) return 'ERROR:入力に失敗しました（ブラウザが対応していません）';
+  var lines = decoded.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    if (i > 0) {
+      var okBreak = document.execCommand('insertParagraph', false, null);
+      if (!okBreak) return 'ERROR:改行に失敗しました（ブラウザが対応していません）';
+    }
+    if (lines[i].length > 0) {
+      var okText = document.execCommand('insertText', false, lines[i]);
+      if (!okText) return 'ERROR:入力に失敗しました（ブラウザが対応していません）';
+    }
+  }
   return 'OK';
 })();
 ]], b64)
@@ -171,6 +184,35 @@ local function waitForPostConfirmed(onDone)
 })();
 ]]
   waitAndRun(checkJS, CONFIG.postConfirmTimeout, onDone)
+end
+
+------------------------------------------------------------
+-- 投稿完了後、「とれみる」（fx-reviewアプリ）のタブを探して前面に出す。
+-- 見つからなければ何もしない（投稿自体の成否には影響させない）。
+------------------------------------------------------------
+local function focusAppTab(onDone)
+  local script = [[
+tell application "Google Chrome"
+  set found to false
+  repeat with w in windows
+    set i to 0
+    repeat with t in tabs of w
+      set i to i + 1
+      if (URL of t contains "localhost:5173") or (URL of t contains "127.0.0.1:5173") then
+        set active tab index of w to i
+        set index of w to 1
+        set found to true
+        activate
+        exit repeat
+      end if
+    end repeat
+    if found then exit repeat
+  end repeat
+  return found
+end tell
+]]
+  local ok, result = hs.osascript.applescript(script)
+  onDone(ok and result == true)
 end
 
 ------------------------------------------------------------
@@ -246,7 +288,9 @@ local function runPostJob(jobId, text)
                 )
                 return
               end
-              finishJobDone(jobId)
+              focusAppTab(function(_focused)
+                finishJobDone(jobId)
+              end)
             end)
           end)
         end)
