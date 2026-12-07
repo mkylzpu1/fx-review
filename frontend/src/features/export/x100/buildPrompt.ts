@@ -24,6 +24,7 @@ export function buildPrompt(stats: DayStats): string {
 以下のCSV（その日のトレード明細）から、X（Twitter）に投稿する1件の投稿文を作成してください。
 
 # 出力フォーマット（厳守・この構造を変えない）
+初心者FXトレーダーの100日チャレンジ
 【Day${stats.dayNumber}/${CHALLENGE_TOTAL_DAYS}】${monthDay(stats.date)} トレード結果
 💰損益: ${signedYen(stats.dailyPnlJpy)}(累計: ${signedYen(stats.cumulativePnlJpy)})
 📊通貨: (通貨ペアの日本語表記) / 根拠: (一番印象的だったトレードの根拠を要約)
