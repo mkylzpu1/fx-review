@@ -4,7 +4,9 @@
  * 考え方は kvPublisher.ts と同じ（鍵を画面側に渡さず、手元のサーバーだけが持つ）。
  */
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+// gemini-2.5-flash は廃止済み（自動で gemini-3.5-flash-lite にルーティングされる）。
+// 明示的に後継モデルを指定する。
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 export interface GeminiConfig {
   apiKey: string;
