@@ -14,7 +14,6 @@ local CONFIG = {
   pollInterval   = 0.5,
   pollTimeout    = 20.0,
   postConfirmTimeout = 15.0,
-  composeUrl     = "https://x.com/compose/post",
 
   -- ローカルHTTPブリッジ（fx-reviewアプリとの連携）。rakuten_fx.lua とは別ポート
   bridgePort = 17392,
@@ -41,11 +40,25 @@ end tell
 end
 
 ------------------------------------------------------------
--- X（x.com / twitter.com）のタブを探して前面に出す。見つからなければ
--- 投稿作成画面を新しいタブで開く（ユーザーがログイン済みの前提）。
+-- Xの「投稿インテントURL」を組み立てる。
+--
+-- https://twitter.com/intent/tweet?text=... の形式でXを開くと、Xの画面側が
+-- URLパラメータを解釈して投稿欄に本文（改行込み）を自動入力してくれる。
+-- これはシェアボタン等で古くから使われている公式の仕組みで、こちらに本文を
+-- 作らせることで、DOM操作で改行を合成する不安定さを避けられる。
 ------------------------------------------------------------
-local function focusOrOpenXTab(onDone)
-  local findScript = [[
+local function buildIntentUrl(text)
+  local encoded = hs.http.encodeForQuery(text)
+  return "https://twitter.com/intent/tweet?text=" .. encoded
+end
+
+------------------------------------------------------------
+-- X（x.com / twitter.com）のタブを探して、投稿インテントURLへ移動する。
+-- 見つからなければ新しいタブでそのURLを開く（ユーザーがログイン済みの前提）。
+------------------------------------------------------------
+local function openIntentTab(text, onDone)
+  local url = buildIntentUrl(text)
+  local script = string.format([[
 tell application "Google Chrome"
   set found to false
   repeat with w in windows
@@ -55,6 +68,7 @@ tell application "Google Chrome"
       if (URL of t contains "x.com") or (URL of t contains "twitter.com") then
         set active tab index of w to i
         set index of w to 1
+        set URL of t to "%s"
         set found to true
         activate
         exit repeat
@@ -62,30 +76,21 @@ tell application "Google Chrome"
     end repeat
     if found then exit repeat
   end repeat
+  if not found then
+    if (count of windows) = 0 then
+      make new window
+    end if
+    tell front window
+      make new tab with properties {URL:"%s"}
+    end tell
+    activate
+    set found to true
+  end if
   return found
 end tell
-]]
-  local ok, result = hs.osascript.applescript(findScript)
-  if ok and result == true then
-    onDone(true)
-    return
-  end
-
-  -- 見つからない場合は、投稿作成画面を新しいタブで開く
-  local openScript = string.format([[
-tell application "Google Chrome"
-  if (count of windows) = 0 then
-    make new window
-  end if
-  tell front window
-    set newTab to make new tab with properties {URL:"%s"}
-  end tell
-  activate
-  return true
-end tell
-]], CONFIG.composeUrl)
-  local ok2, result2 = hs.osascript.applescript(openScript)
-  onDone(ok2 and result2 == true)
+]], url, url)
+  local ok, result = hs.osascript.applescript(script)
+  onDone(ok and result == true)
 end
 
 ------------------------------------------------------------
@@ -112,69 +117,20 @@ local function waitAndRun(checkJS, timeoutSec, onDone)
 end
 
 ------------------------------------------------------------
--- 投稿本文欄（contenteditable）にテキストを入力する。
---
--- Xの投稿欄はReactベースのリッチエディタ（Lexical）で、textContentやvalueを
--- 直接書き換えても入力が反映されない（Reactの内部状態と同期しない）。
---
--- document.execCommand('insertText'/'insertParagraph', ...) は改行を認識せず、
--- Enterキー相当も拾わないことが分かった（実際には1行に潰れる）。
--- 一方、人がコピー&ペーストで改行入りテキストを貼ると正しく複数行になる。
--- Lexicalはペースト（paste イベント）側で改行をきちんと解釈して段落分けする
--- ため、ここでは ClipboardEvent('paste') を合成して貼り付けを再現する。
+-- 投稿欄に、インテントURLから渡した本文が実際に入っているか確認する。
+-- （Xがクエリパラメータを読み込んで投稿欄に反映するまで待つ）
 ------------------------------------------------------------
-local function fillComposeBox(text, onDone)
-  local b64 = hs.base64.encode(text)
-  local checkJS = string.format([[
+local function waitForComposeBoxReady(onDone)
+  local checkJS = [[
 (function() {
   var box = document.querySelector('[data-testid="tweetTextarea_0"]');
   if (!box) return 'WAIT';
-  box.focus();
-  box.click();
-  document.execCommand('selectAll', false, null);
-  document.execCommand('delete', false, null);
-  var decoded = decodeURIComponent(escape(window.atob('%s')));
-  if (typeof DataTransfer === 'undefined' || typeof ClipboardEvent === 'undefined') {
-    return 'ERROR:このブラウザは貼り付けの合成に対応していません';
-  }
-  var dt = new DataTransfer();
-  dt.setData('text/plain', decoded);
-  var evt = new ClipboardEvent('paste', {
-    clipboardData: dt,
-    bubbles: true,
-    cancelable: true
-  });
-  box.dispatchEvent(evt);
-  return 'OK';
-})();
-]], b64)
-  waitAndRun(checkJS, CONFIG.pollTimeout, onDone)
-end
-
-------------------------------------------------------------
--- 貼り付け（paste）が実際に反映されたか確認する。
--- 1行目のテキストが含まれていれば入力できたとみなす（改行の有無までは見ない）。
-------------------------------------------------------------
-local function verifyComposeBoxFilled(firstLineB64, onDone)
-  local checkJS = string.format([[
-(function() {
-  var box = document.querySelector('[data-testid="tweetTextarea_0"]');
-  if (!box) return 'WAIT';
-  // Xのエディタは日本語の行間にゼロ幅スペース等を挟むことがあり、完全一致での
-  // 検索だと実際には貼り付けできているのに不一致になることがある。比較前に
-  // そうした不可視文字を取り除いて緩やかに判定する。
-  var normalize = function(s) {
-    return (s || '').replace(/[​-‏﻿⁠]/g, '');
-  };
-  var firstLine = normalize(decodeURIComponent(escape(window.atob('%s'))));
-  var text = normalize(box.innerText);
-  if (firstLine !== '' && text.indexOf(firstLine) !== -1) return 'OK';
-  // 完全一致しなくても、何らかの本文が入っていれば貼り付け自体は成功とみなす
-  if (text.trim().length > 0) return 'OK';
+  var text = (box.innerText || '').trim();
+  if (text.length > 0) return 'OK';
   return 'WAIT';
 })();
-]], firstLineB64)
-  waitAndRun(checkJS, 5.0, onDone)
+]]
+  waitAndRun(checkJS, CONFIG.pollTimeout, onDone)
 end
 
 ------------------------------------------------------------
@@ -274,7 +230,7 @@ local function finishJobDone(jobId)
 end
 
 local function runPostJob(jobId, text)
-  focusOrOpenXTab(function(found)
+  openIntentTab(text, function(found)
     if not found then
       finishJobError(
         jobId,
@@ -283,54 +239,38 @@ local function runPostJob(jobId, text)
       return
     end
 
+    -- インテントURLへの画面遷移・投稿欄へのプリフィルが済むのを少し待ってから確認する
     hs.timer.doAfter(1.0, function()
-      fillComposeBox(text, function(ok1, msg1)
+      waitForComposeBoxReady(function(ok1, _msg1)
         if not ok1 then
           finishJobError(
             jobId,
-            "投稿欄への入力に失敗しました（" .. msg1:gsub("ERROR:", "")
-              .. "）。Xの画面構成が変わった可能性があります。"
+            "投稿欄に本文が反映されませんでした。Xの画面構成が変わった可能性があります。"
           )
           return
         end
 
-        local firstLine = text:match("^[^\n]*") or text
-        local firstLineB64 = hs.base64.encode(firstLine)
+        clickPostButton(function(ok2, msg2)
+          if not ok2 then
+            finishJobError(
+              jobId,
+              "投稿ボタンを押せませんでした（" .. msg2:gsub("ERROR:", "")
+                .. "）。セッション切れ、または画面構成の変更の可能性があります。"
+            )
+            return
+          end
 
-        hs.timer.doAfter(0.3, function()
-          verifyComposeBoxFilled(firstLineB64, function(okV, _msgV)
-            if not okV then
+          waitForPostConfirmed(function(ok3, _msg3)
+            if not ok3 then
               finishJobError(
                 jobId,
-                "投稿欄への貼り付けを確認できませんでした。"
-                  .. "Xの画面構成が変わった可能性があります。"
+                "投稿ボタンは押しましたが、完了を確認できませんでした。"
+                  .. "Xの画面を確認し、投稿されていなければもう一度試してください。"
               )
               return
             end
-
-            clickPostButton(function(ok2, msg2)
-              if not ok2 then
-                finishJobError(
-                  jobId,
-                  "投稿ボタンを押せませんでした（" .. msg2:gsub("ERROR:", "")
-                    .. "）。セッション切れ、または画面構成の変更の可能性があります。"
-                )
-                return
-              end
-
-              waitForPostConfirmed(function(ok3, _msg3)
-                if not ok3 then
-                  finishJobError(
-                    jobId,
-                    "投稿ボタンは押しましたが、完了を確認できませんでした。"
-                      .. "Xの画面を確認し、投稿されていなければもう一度試してください。"
-                  )
-                  return
-                end
-                focusAppTab(function(_focused)
-                  finishJobDone(jobId)
-                end)
-              end)
+            focusAppTab(function(_focused)
+              finishJobDone(jobId)
             end)
           end)
         end)
