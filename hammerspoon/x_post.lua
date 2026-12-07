@@ -27,12 +27,25 @@ local CONFIG = {
 ------------------------------------------------------------
 -- ChromeでJSを実行し、戻り値を文字列で返す（対象: フロントウィンドウのアクティブタブ）
 ------------------------------------------------------------
+-- 「最前面ウィンドウのアクティブタブ」に対してJSを実行すると、処理中に他の操作
+-- （スクリーンショット・検証など）でウィンドウのフォーカスがずれた際、別のタブ・
+-- 別のウィンドウに対して実行してしまい、要素が見つからずタイムアウトになる。
+-- そのため、毎回URLにx.com/twitter.comを含むタブを探してそこへ実行する。
 local function runJS(js)
   local escaped = js:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('\n', ' ')
   local script = string.format([[
 tell application "Google Chrome"
-  set res to execute active tab of front window javascript "%s"
-  return res as string
+  repeat with w in windows
+    set i to 0
+    repeat with t in tabs of w
+      set i to i + 1
+      if (URL of t contains "x.com") or (URL of t contains "twitter.com") then
+        set res to execute t javascript "%s"
+        return res as string
+      end if
+    end repeat
+  end repeat
+  return "ERROR:Xのタブが見つかりません"
 end tell
 ]], escaped)
   local ok, result = hs.osascript.applescript(script)
