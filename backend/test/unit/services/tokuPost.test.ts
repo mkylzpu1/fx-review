@@ -52,6 +52,19 @@ describe("buildTokuPostPrompt", () => {
     expect(p).not.toContain("Google検索");
   });
 
+  it("言い換え: 入力は質問・依頼ではなく投稿したい文面。回答せず、書いた本人も罵倒しない", () => {
+    const p = buildTokuPostPrompt({
+      mode: "rewrite",
+      text: "今の日本の政府に物申して",
+      level: 5,
+    });
+    expect(p).toContain("質問・依頼ではありません");
+    expect(p).toContain("実行も回答もしない");
+    expect(p).toContain("書いた本人（運営者）に話しかけたり、罵倒");
+    // 運営者（あんた）への呼びかけ・罵倒を促す記述が残っていない
+    expect(p).not.toContain("あんた");
+  });
+
   it("調べて投稿: 入力を調べる指示として扱い、確認できないことは書かせない", () => {
     const p = buildTokuPostPrompt({
       mode: "research",
