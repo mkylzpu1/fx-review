@@ -11,16 +11,14 @@
 // 明示的に後継モデルを指定する。
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
-/**
- * Google検索つき生成（調べて投稿）に使うモデルの既定値。
- * 無料枠では「Gemini 3 以降」の検索つき生成の上限が0なので、検索には 2.5 系を使う。
- */
-export const DEFAULT_GEMINI_SEARCH_MODEL = "gemini-2.5-flash-lite";
-
 export interface GeminiConfig {
   apiKey: string;
   model: string;
-  /** 検索つき生成に使うモデル（省略時は model） */
+  /**
+   * 検索つき生成（調べて投稿）にだけ使うモデル。省略時は model。
+   * 無料枠では Gemini 3 以降の検索つき生成の上限が0で、2.5 系も新規利用者には閉じているため、
+   * 検索を使いたい人（課金プロジェクトなど）だけが GEMINI_SEARCH_MODEL で指定する。
+   */
   searchModel?: string;
 }
 
@@ -38,9 +36,8 @@ export function loadGeminiConfig(
   const apiKey = (env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey) return null;
   const model = (env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
-  const searchModel =
-    (env.GEMINI_SEARCH_MODEL ?? "").trim() || DEFAULT_GEMINI_SEARCH_MODEL;
-  return { apiKey, model, searchModel };
+  const searchModel = (env.GEMINI_SEARCH_MODEL ?? "").trim();
+  return searchModel ? { apiKey, model, searchModel } : { apiKey, model };
 }
 
 export interface GenerateX100PostInput {

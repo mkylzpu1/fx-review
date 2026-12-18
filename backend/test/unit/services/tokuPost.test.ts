@@ -182,6 +182,15 @@ describe("generateTokuPost", () => {
     ]);
   });
 
+  it("調べて投稿が4xxで失敗したら、検索が使えない可能性を案内する。言い換えには付けない", async () => {
+    const run = (mode: "rewrite" | "research") =>
+      generateTokuPost({ mode, text: "x", level: 1 }, cfg, {
+        fetchFn: vi.fn().mockResolvedValue(new Response("{}", { status: 429 })),
+      }).catch((e: Error) => e.message);
+    expect(await run("research")).toContain("無料枠では使えないことがある");
+    expect(await run("rewrite")).not.toContain("無料枠では使えない");
+  });
+
   it("本文が複数partに分かれていてもつなげる", async () => {
     const fetchFn = vi.fn().mockResolvedValue(
       new Response(

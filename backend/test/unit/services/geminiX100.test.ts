@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GEMINI_MODEL,
-  DEFAULT_GEMINI_SEARCH_MODEL,
   GeminiRequestFailed,
   buildGeminiUserText,
   cleanGeneratedText,
@@ -24,7 +23,6 @@ describe("loadGeminiConfig", () => {
     expect(loadGeminiConfig({ GEMINI_API_KEY: "k" })).toEqual({
       apiKey: "k",
       model: DEFAULT_GEMINI_MODEL,
-      searchModel: DEFAULT_GEMINI_SEARCH_MODEL,
     });
   });
   it("GEMINI_MODELを指定すればそれを使う", () => {
@@ -33,7 +31,6 @@ describe("loadGeminiConfig", () => {
     ).toEqual({
       apiKey: "k",
       model: "gemini-x",
-      searchModel: DEFAULT_GEMINI_SEARCH_MODEL,
     });
   });
   it("GEMINI_SEARCH_MODELを指定すれば、検索つき生成にそれを使う", () => {

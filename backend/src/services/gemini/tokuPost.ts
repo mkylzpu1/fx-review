@@ -8,6 +8,7 @@
  * Gemini API の呼び出しは geminiX100.ts の requestGemini を使う（鍵は手元の .env.local にだけ置く）。
  */
 import {
+  GeminiRequestFailed,
   requestGemini,
   type GeminiConfig,
   type GeminiSource,
@@ -144,26 +145,43 @@ ${input.revision.instruction}
 上記の修正指示に従って、前回の生成結果を書き直してください。ルール・出力形式は最初の指示のとおりです。出力は投稿文のみ。`;
 }
 
+/** 検索つき生成が使えない（枠なし・モデルが閉じている）ときに添える案内 */
+const SEARCH_UNAVAILABLE_HINT =
+  "「調べて投稿」は Google検索つき生成を使います。無料枠では使えないことがあるため、課金プロジェクトのキーに替えるか、「指示」のチェックを外して言い換えを使ってください";
+
 /** 徳さん口調のX投稿文を1件生成する */
 export async function generateTokuPost(
   input: GenerateTokuPostInput,
   cfg: GeminiConfig,
   deps: { fetchFn?: typeof fetch } = {},
 ): Promise<TokuPostResult> {
-  const result = await requestGemini(
-    buildTokuPostPrompt(input),
-    cfg,
-    {
-      search: input.mode === "research",
-      // 検索つきは、検索が使えるモデル（searchModel）で呼ぶ
-      model: input.mode === "research" ? cfg.searchModel : undefined,
-      temperature: 0.9,
-    },
-    deps,
-  );
+  const research = input.mode === "research";
+  let result;
+  try {
+    result = await requestGemini(
+      buildTokuPostPrompt(input),
+      cfg,
+      {
+        search: research,
+        // 検索つきは、GEMINI_SEARCH_MODEL があればそのモデルで呼ぶ
+        model: research ? cfg.searchModel : undefined,
+        temperature: 0.9,
+      },
+      deps,
+    );
+  } catch (e) {
+    // 4xx（枠なし・モデルが使えない・レート制限）は、検索が原因のことが多いので案内を添える
+    if (
+      research &&
+      e instanceof GeminiRequestFailed &&
+      (e.message.includes("レート制限") || /（4\d\d/.test(e.message))
+    )
+      throw new GeminiRequestFailed(`${e.message}\n${SEARCH_UNAVAILABLE_HINT}`);
+    throw e;
+  }
   return {
     text: result.text,
-    sources: input.mode === "research" ? result.sources : [],
+    sources: research ? result.sources : [],
   };
 }
 
