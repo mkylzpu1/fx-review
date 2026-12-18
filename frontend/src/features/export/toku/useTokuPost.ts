@@ -15,14 +15,14 @@ import type { TokuLevel, TokuMode } from "./tokuLevels";
 
 export interface GenerateTokuInput {
   mode: TokuMode;
-  /** rewrite: 言い換えたい文 / research: 調べてほしいこと */
+  /** rewrite: 言い換えたい文 / research: 徳さんに考えを言わせたいお題・指示 */
   text: string;
   level: TokuLevel;
   /** 却下して修正を求めた場合、その指示と直前の生成結果 */
   revision?: { previousText: string; instruction: string };
 }
 
-/** 調べて投稿のときの参照元（人が内容を確かめるため） */
+/** 参照元（Web検索をしないので、現在は常に空） */
 export interface TokuSource {
   title: string;
   uri: string;

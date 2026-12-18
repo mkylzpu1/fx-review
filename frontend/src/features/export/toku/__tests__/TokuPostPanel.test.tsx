@@ -76,33 +76,26 @@ describe("徳さん口調でX投稿パネル", () => {
     expect(screen.getByText(/辛口レベル: 超激辛/)).toBeInTheDocument();
   });
 
-  it("「指示として扱う」をONにすると、調べるモードで送り、参照元を出す", async () => {
-    const fetchFn = stubFetch(() =>
-      generateOk("調べたで #雇用統計", [
-        { title: "A社ニュース", uri: "https://a.example/1" },
-      ] as never),
-    );
+  it("「指示として扱う」をONにすると、考えを述べるモードで送る", async () => {
+    const fetchFn = stubFetch(() => generateOk("ワシはな、知らんけど #FX"));
     renderPanel();
     await userEvent.click(
       screen.getByRole("checkbox", { name: /指示として扱う/ }),
     );
     await userEvent.type(
-      screen.getByLabelText("調べてほしいこと（指示）"),
-      "今週の米雇用統計",
+      screen.getByLabelText("徳さんに考えを言わせたいこと（指示）"),
+      "今の日本の政府に物申して",
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "調べて徳さん口調にする" }),
+      screen.getByRole("button", { name: "徳さんの考えを投稿文にする" }),
     );
 
     await screen.findByLabelText("生成された投稿文");
     expect(lastTokuBody(fetchFn)).toMatchObject({
       mode: "research",
-      text: "今週の米雇用統計",
+      text: "今の日本の政府に物申して",
     });
-    expect(screen.getByRole("link", { name: "A社ニュース" })).toHaveAttribute(
-      "href",
-      "https://a.example/1",
-    );
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("ランダムを選ぶと、引いたレベルで生成し、その名前を画面に出す", async () => {

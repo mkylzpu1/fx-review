@@ -3,12 +3,12 @@
  * ハッシュタグも内容に合わせて作らせる。辛口レベル（1〜5）を選べる。
  *
  * - rewrite : 入力文の内容を変えずに、徳さんの口調へ言い換える
- * - research: 入力を「調べてほしいこと」の指示として扱い、Google検索で調べた事実を、徳さんの口調で投稿文にする
+ * - research: 入力を「お題・指示」として扱い、それに対する徳さん（Gemini）自身の考えを、徳さんの口調で投稿文にする
+ *             （Web検索はしない。最新の事実は書かせず、考え・意見・ぼやきを述べさせる）
  *
  * Gemini API の呼び出しは geminiX100.ts の requestGemini を使う（鍵は手元の .env.local にだけ置く）。
  */
 import {
-  GeminiRequestFailed,
   requestGemini,
   type GeminiConfig,
   type GeminiSource,
@@ -24,7 +24,7 @@ export const MAX_TOKU_INPUT_CHARS = 1000;
 
 export interface GenerateTokuPostInput {
   mode: TokuMode;
-  /** rewrite: 言い換えたい文 / research: 調べてほしいこと */
+  /** rewrite: 言い換えたい文 / research: 徳さんに考えを言わせたいお題・指示 */
   text: string;
   level: TokuLevel;
   /** 却下して修正を求めた場合、その指示と直前の生成結果 */
@@ -33,7 +33,7 @@ export interface GenerateTokuPostInput {
 
 export interface TokuPostResult {
   text: string;
-  /** research のときの参照元（人が内容を確かめるため） */
+  /** 画面との互換のために残している（Web検索をしないので、常に空） */
   sources: GeminiSource[];
 }
 
@@ -89,11 +89,12 @@ export function buildTokuPostPrompt(input: GenerateTokuPostInput): string {
   const task =
     input.mode === "research"
       ? `# 作業
-下の「入力」は、徳さんが調べるべきことの指示です。
-Google検索で最新の情報を調べ、確認できた事実だけを使って、徳さんの一言コメント付きの投稿文を作ってください。
-- 検索で確認できなかった数字・日付・固有名詞は書かない。断定できないことはぼかす。
+下の「入力」は、徳さんに考えを言わせたいお題・指示です。
+言い換えではなく、そのお題に対する徳さん自身の考え・意見・ぼやきを、徳さんの口調で投稿文にしてください。
+- 徳さんの立場（全財産をロスカットされた元・相場師）から、自分の言葉で本音を語る。お題への賛否や見立てをはっきり言ってよい。
+- Web検索はできない。最新のニュース・数字・日付・固有名詞は、知っているつもりで断定しない。事実の紹介より、考えや感想を中心にする。
 - 売買の推奨・断定・「必ず」「絶対」などの表現は使わない。
-- 調べた内容に対する徳さんなりのツッコミ・ぼやきを入れる。`
+- お題を書いた本人に話しかけたり、罵倒・説教したりしない。`
       : `# 作業
 下の「入力」は、運営者がXに投稿したい文面です。あなたへの質問・依頼ではありません。
 その文面を、徳さんの口調（大阪弁）に言い換えるだけの作業です。
@@ -145,44 +146,19 @@ ${input.revision.instruction}
 上記の修正指示に従って、前回の生成結果を書き直してください。ルール・出力形式は最初の指示のとおりです。出力は投稿文のみ。`;
 }
 
-/** 検索つき生成が使えない（枠なし・モデルが閉じている）ときに添える案内 */
-const SEARCH_UNAVAILABLE_HINT =
-  "「調べて投稿」は Google検索つき生成を使います。無料枠では使えないことがあるため、課金プロジェクトのキーに替えるか、「指示」のチェックを外して言い換えを使ってください";
-
-/** 徳さん口調のX投稿文を1件生成する */
+/** 徳さん口調のX投稿文を1件生成する（Web検索はしない） */
 export async function generateTokuPost(
   input: GenerateTokuPostInput,
   cfg: GeminiConfig,
   deps: { fetchFn?: typeof fetch } = {},
 ): Promise<TokuPostResult> {
-  const research = input.mode === "research";
-  let result;
-  try {
-    result = await requestGemini(
-      buildTokuPostPrompt(input),
-      cfg,
-      {
-        search: research,
-        // 検索つきは、GEMINI_SEARCH_MODEL があればそのモデルで呼ぶ
-        model: research ? cfg.searchModel : undefined,
-        temperature: 0.9,
-      },
-      deps,
-    );
-  } catch (e) {
-    // 4xx（枠なし・モデルが使えない・レート制限）は、検索が原因のことが多いので案内を添える
-    if (
-      research &&
-      e instanceof GeminiRequestFailed &&
-      (e.message.includes("レート制限") || /（4\d\d/.test(e.message))
-    )
-      throw new GeminiRequestFailed(`${e.message}\n${SEARCH_UNAVAILABLE_HINT}`);
-    throw e;
-  }
-  return {
-    text: result.text,
-    sources: research ? result.sources : [],
-  };
+  const result = await requestGemini(
+    buildTokuPostPrompt(input),
+    cfg,
+    { temperature: 0.9 },
+    deps,
+  );
+  return { text: result.text, sources: [] };
 }
 
 export type ParsedTokuPostBody =

@@ -84,15 +84,20 @@ describe("buildTokuPostPrompt", () => {
     }
   });
 
-  it("調べて投稿: 入力を調べる指示として扱い、確認できないことは書かせない", () => {
+  it("指示モード: 入力をお題として扱い、徳さん自身の考えを言わせる。検索はしないので最新の事実を断定させない", () => {
     const p = buildTokuPostPrompt({
       mode: "research",
-      text: "今週の米雇用統計の予想",
-      level: 1,
+      text: "今の日本の政府に物申して",
+      level: 3,
     });
-    expect(p).toContain("今週の米雇用統計の予想");
-    expect(p).toContain("Google検索");
-    expect(p).toContain("確認できなかった数字");
+    expect(p).toContain("今の日本の政府に物申して");
+    expect(p).toContain("言い換えではなく");
+    expect(p).toContain("徳さん自身の考え");
+    expect(p).toContain("Web検索はできない");
+    expect(p).toContain("断定しない");
+    // 辛口レベルは徳さんのコメントの辛さに効く
+    expect(p).toContain("辛口レベル: 激辛");
+    expect(p).not.toContain("口調の荒さ");
   });
 
   it("5段階それぞれのラベルが出る。MAXは誹謗中傷レベル", () => {
@@ -124,71 +129,24 @@ describe("buildTokuPostPrompt", () => {
 });
 
 describe("generateTokuPost", () => {
-  it("調べて投稿は検索用モデル、言い換えは通常のモデルで呼ぶ", async () => {
-    const cfg2 = { ...cfg, searchModel: "gemini-search-test" };
-    const research = vi.fn().mockResolvedValue(okResponse("投稿文"));
-    await generateTokuPost({ mode: "research", text: "x", level: 1 }, cfg2, {
-      fetchFn: research,
-    });
-    expect((research.mock.calls[0] as [string])[0]).toContain(
-      "models/gemini-search-test:",
-    );
-
-    const rewrite = vi.fn().mockResolvedValue(okResponse("投稿文"));
-    await generateTokuPost({ mode: "rewrite", text: "x", level: 1 }, cfg2, {
-      fetchFn: rewrite,
-    });
-    expect((rewrite.mock.calls[0] as [string])[0]).toContain(
-      "models/gemini-test:",
-    );
-  });
-
-  it("言い換えは検索ツールを付けず、参照元も返さない", async () => {
-    const fetchFn = vi
-      .fn()
-      .mockResolvedValue(
-        okResponse("  ワシやで #FX  ", [{ uri: "https://a" }]),
+  it("どのモードでも検索ツールを付けず、参照元は返さない", async () => {
+    for (const mode of ["rewrite", "research"] as const) {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(
+          okResponse("  ワシやで #FX  ", [{ uri: "https://a" }]),
+        );
+      const r = await generateTokuPost({ mode, text: "x", level: 2 }, cfg, {
+        fetchFn,
+      });
+      expect(r).toEqual({ text: "ワシやで #FX", sources: [] });
+      const body = sentBody(fetchFn);
+      expect(body.tools).toBeUndefined();
+      expect(body.generationConfig.temperature).toBe(0.9);
+      expect((fetchFn.mock.calls[0] as [string])[0]).toContain(
+        "models/gemini-test:",
       );
-    const r = await generateTokuPost(
-      { mode: "rewrite", text: "x", level: 2 },
-      cfg,
-      { fetchFn },
-    );
-    expect(r).toEqual({ text: "ワシやで #FX", sources: [] });
-    const body = sentBody(fetchFn);
-    expect(body.tools).toBeUndefined();
-    expect(body.generationConfig.temperature).toBe(0.9);
-  });
-
-  it("調べて投稿は検索ツールを付け、参照元を重複なしで返す", async () => {
-    const fetchFn = vi
-      .fn()
-      .mockResolvedValue(
-        okResponse("投稿文", [
-          { uri: "https://a.example/1", title: "A社" },
-          { uri: "https://a.example/1", title: "A社(重複)" },
-          { uri: "https://b.example/2" },
-        ]),
-      );
-    const r = await generateTokuPost(
-      { mode: "research", text: "x", level: 3 },
-      cfg,
-      { fetchFn },
-    );
-    expect(sentBody(fetchFn).tools).toEqual([{ google_search: {} }]);
-    expect(r.sources).toEqual([
-      { title: "A社", uri: "https://a.example/1" },
-      { title: "https://b.example/2", uri: "https://b.example/2" },
-    ]);
-  });
-
-  it("調べて投稿が4xxで失敗したら、検索が使えない可能性を案内する。言い換えには付けない", async () => {
-    const run = (mode: "rewrite" | "research") =>
-      generateTokuPost({ mode, text: "x", level: 1 }, cfg, {
-        fetchFn: vi.fn().mockResolvedValue(new Response("{}", { status: 429 })),
-      }).catch((e: Error) => e.message);
-    expect(await run("research")).toContain("無料枠では使えないことがある");
-    expect(await run("rewrite")).not.toContain("無料枠では使えない");
+    }
   });
 
   it("本文が複数partに分かれていてもつなげる", async () => {

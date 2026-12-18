@@ -14,12 +14,6 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export interface GeminiConfig {
   apiKey: string;
   model: string;
-  /**
-   * 検索つき生成（調べて投稿）にだけ使うモデル。省略時は model。
-   * 無料枠では Gemini 3 以降の検索つき生成の上限が0で、2.5 系も新規利用者には閉じているため、
-   * 検索を使いたい人（課金プロジェクトなど）だけが GEMINI_SEARCH_MODEL で指定する。
-   */
-  searchModel?: string;
 }
 
 /** 公開の設定が足りない（.env.local に書かれていない）とき */
@@ -36,8 +30,7 @@ export function loadGeminiConfig(
   const apiKey = (env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey) return null;
   const model = (env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
-  const searchModel = (env.GEMINI_SEARCH_MODEL ?? "").trim();
-  return searchModel ? { apiKey, model, searchModel } : { apiKey, model };
+  return { apiKey, model };
 }
 
 export interface GenerateX100PostInput {
@@ -91,8 +84,6 @@ export interface RequestGeminiOptions {
   /** true なら Google 検索で調べさせてから答えさせる（根拠つき生成） */
   search?: boolean;
   temperature?: number;
-  /** 指定すると cfg.model の代わりにこのモデルを使う */
-  model?: string;
 }
 
 const MAX_SOURCES = 5;
@@ -113,8 +104,7 @@ export function cleanGeneratedText(raw: string): string {
 }
 
 function pickSources(json: GeminiApiResponse): GeminiSource[] {
-  const chunks =
-    json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const chunks = json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
   const seen = new Set<string>();
   const sources: GeminiSource[] = [];
   for (const c of chunks) {
@@ -139,7 +129,7 @@ export async function requestGemini(
 ): Promise<GeminiResult> {
   const fetchFn = deps.fetchFn ?? fetch;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model ?? cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
 
   let res: Response;
   try {

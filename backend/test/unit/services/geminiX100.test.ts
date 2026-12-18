@@ -33,12 +33,6 @@ describe("loadGeminiConfig", () => {
       model: "gemini-x",
     });
   });
-  it("GEMINI_SEARCH_MODELを指定すれば、検索つき生成にそれを使う", () => {
-    expect(
-      loadGeminiConfig({ GEMINI_API_KEY: "k", GEMINI_SEARCH_MODEL: "gemini-s" })
-        ?.searchModel,
-    ).toBe("gemini-s");
-  });
   it("APIキーが無ければnull", () => {
     expect(loadGeminiConfig({})).toBeNull();
     expect(loadGeminiConfig({ GEMINI_API_KEY: "  " })).toBeNull();

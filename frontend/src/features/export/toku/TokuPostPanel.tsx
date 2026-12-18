@@ -32,7 +32,7 @@ type Flow =
 
 /**
  * 徳さん口調でX投稿（自由入力）。
- * 書いた文を徳さんの口調に言い換える／「指示」にチェックすると調べてから徳さんの口調で投稿文にする。
+ * 書いた文を徳さんの口調に言い換える／「指示」にチェックすると、お題に対する徳さん（Gemini）の考えを投稿文にする。
  * ハッシュタグは内容に合わせて生成。辛口レベルは1〜5かランダム。承認後に Hammerspoon 経由で X に投稿する。
  */
 export function TokuPostPanel() {
@@ -137,7 +137,9 @@ export function TokuPostPanel() {
       {/* 入力 */}
       <div className="space-y-2">
         <label className="block text-sm font-medium" htmlFor="toku-input">
-          {asInstruction ? "調べてほしいこと（指示）" : "投稿したい内容"}
+          {asInstruction
+            ? "徳さんに考えを言わせたいこと（指示）"
+            : "投稿したい内容"}
         </label>
         <textarea
           id="toku-input"
@@ -147,7 +149,7 @@ export function TokuPostPanel() {
           disabled={busy}
           placeholder={
             asInstruction
-              ? "例: 今週の米雇用統計の注目点を調べて、トレーダー向けに一言"
+              ? "例: 今の日本の政府に物申して"
               : "例: 今日は損切りできずに含み損を抱えたまま寝てしまった"
           }
           value={input}
@@ -163,11 +165,10 @@ export function TokuPostPanel() {
           />
           <span>
             <span className="block text-sm font-bold">
-              指示として扱う（調べてから投稿）
+              指示として扱う（徳さんの考えを投稿）
             </span>
             <span className="block text-xs text-ink-mute">
-              ONにすると、入力を「調べてほしいこと」として Google
-              検索で調べ、わかった内容を徳さんの口調で投稿文にします。
+              ONにすると、言い換えではなく、入力を「お題・指示」として、徳さん（Gemini）自身の考えを投稿文にします。Web検索はしないので、最新の事実は含まれません。
             </span>
           </span>
         </label>
@@ -187,7 +188,7 @@ export function TokuPostPanel() {
             disabled={!canGenerate}
             onClick={() => void generate()}
           >
-            {asInstruction ? "調べて徳さん口調にする" : "徳さん口調にする"}
+            {asInstruction ? "徳さんの考えを投稿文にする" : "徳さん口調にする"}
           </button>
         </div>
       ) : null}
@@ -197,7 +198,7 @@ export function TokuPostPanel() {
           <LoadingSpinner fullScreen={false} />
           <span>
             {asInstruction
-              ? "調べて、徳さんの口調で投稿文を作っています…"
+              ? "徳さんが考えて、投稿文を作っています…"
               : "徳さんの口調で投稿文を作っています…"}
           </span>
         </div>
