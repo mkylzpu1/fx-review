@@ -7,6 +7,7 @@ import { toast } from "@/stores/toastStore";
 import { type CustomDateRange, useExport } from "../hooks/useExport";
 import { BlogZipPanel } from "../blog/BlogZipPanel";
 import { X100Panel } from "../x100/X100Panel";
+import { TokuPostPanel } from "../toku/TokuPostPanel";
 import type { ExportFormat, Include, IncludeKey } from "../types";
 import { downloadText } from "../utils/download";
 import { DEFAULT_INCLUDE, FORMATS, INCLUDES, PREVIEW_CHARS } from "../utils/options";
@@ -42,6 +43,7 @@ export function ExportPage() {
 
   const [showBlog, setShowBlog] = useState(false);
   const [showX100, setShowX100] = useState(false);
+  const [showToku, setShowToku] = useState(false);
   const toggle = (k: IncludeKey) => setInclude((p) => ({ ...p, [k]: !p[k] }));
 
   const copy = async () => {
@@ -232,6 +234,17 @@ export function ExportPage() {
           X投稿文（100日チャレンジ） {showX100 ? "▲" : "▼"}
         </button>
         {showX100 && <X100Panel />}
+      </div>
+
+      <div className="space-y-2">
+        <button
+          className="btn"
+          aria-expanded={showToku}
+          onClick={() => setShowToku((v) => !v)}
+        >
+          徳さん口調でX投稿（自由入力） {showToku ? "▲" : "▼"}
+        </button>
+        {showToku && <TokuPostPanel />}
       </div>
     </div>
   );

@@ -147,6 +147,20 @@ describe("エクスポート", () => {
     ).toBeInTheDocument();
   });
 
+  it("「徳さん口調でX投稿」を開くと、自由入力と辛口レベルの欄が出る", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue(result());
+    renderPage();
+    await screen.findByLabelText("出力プレビュー");
+    expect(screen.queryByLabelText("投稿したい内容")).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /徳さん口調でX投稿/ }),
+    );
+    expect(screen.getByLabelText("投稿したい内容")).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "辛口レベル" }),
+    ).toBeInTheDocument();
+  });
+
   it("取得に失敗したら再読み込みできる", async () => {
     vi.mocked(apiClient.post).mockRejectedValue(new Error("x"));
     renderPage();
