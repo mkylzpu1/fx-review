@@ -105,6 +105,25 @@ describe("buildTokuPostPrompt", () => {
 });
 
 describe("generateTokuPost", () => {
+  it("調べて投稿は検索用モデル、言い換えは通常のモデルで呼ぶ", async () => {
+    const cfg2 = { ...cfg, searchModel: "gemini-search-test" };
+    const research = vi.fn().mockResolvedValue(okResponse("投稿文"));
+    await generateTokuPost({ mode: "research", text: "x", level: 1 }, cfg2, {
+      fetchFn: research,
+    });
+    expect((research.mock.calls[0] as [string])[0]).toContain(
+      "models/gemini-search-test:",
+    );
+
+    const rewrite = vi.fn().mockResolvedValue(okResponse("投稿文"));
+    await generateTokuPost({ mode: "rewrite", text: "x", level: 1 }, cfg2, {
+      fetchFn: rewrite,
+    });
+    expect((rewrite.mock.calls[0] as [string])[0]).toContain(
+      "models/gemini-test:",
+    );
+  });
+
   it("言い換えは検索ツールを付けず、参照元も返さない", async () => {
     const fetchFn = vi
       .fn()

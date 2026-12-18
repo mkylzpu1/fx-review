@@ -136,7 +136,12 @@ export async function generateTokuPost(
   const result = await requestGemini(
     buildTokuPostPrompt(input),
     cfg,
-    { search: input.mode === "research", temperature: 0.9 },
+    {
+      search: input.mode === "research",
+      // 検索つきは、検索が使えるモデル（searchModel）で呼ぶ
+      model: input.mode === "research" ? cfg.searchModel : undefined,
+      temperature: 0.9,
+    },
     deps,
   );
   return {

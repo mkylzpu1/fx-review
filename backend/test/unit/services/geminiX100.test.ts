@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_SEARCH_MODEL,
   GeminiRequestFailed,
   buildGeminiUserText,
   cleanGeneratedText,
@@ -23,12 +24,23 @@ describe("loadGeminiConfig", () => {
     expect(loadGeminiConfig({ GEMINI_API_KEY: "k" })).toEqual({
       apiKey: "k",
       model: DEFAULT_GEMINI_MODEL,
+      searchModel: DEFAULT_GEMINI_SEARCH_MODEL,
     });
   });
   it("GEMINI_MODELを指定すればそれを使う", () => {
     expect(
       loadGeminiConfig({ GEMINI_API_KEY: "k", GEMINI_MODEL: "gemini-x" }),
-    ).toEqual({ apiKey: "k", model: "gemini-x" });
+    ).toEqual({
+      apiKey: "k",
+      model: "gemini-x",
+      searchModel: DEFAULT_GEMINI_SEARCH_MODEL,
+    });
+  });
+  it("GEMINI_SEARCH_MODELを指定すれば、検索つき生成にそれを使う", () => {
+    expect(
+      loadGeminiConfig({ GEMINI_API_KEY: "k", GEMINI_SEARCH_MODEL: "gemini-s" })
+        ?.searchModel,
+    ).toBe("gemini-s");
   });
   it("APIキーが無ければnull", () => {
     expect(loadGeminiConfig({})).toBeNull();
@@ -63,11 +75,9 @@ describe("cleanGeneratedText", () => {
 describe("generateX100Post", () => {
   it("候補の最初のテキストを整形して返す", async () => {
     const fetchFn = vi.fn().mockResolvedValue(okResponse("  投稿文だよ  "));
-    const text = await generateX100Post(
-      { promptAndCsv: "PROMPT" },
-      cfg,
-      { fetchFn },
-    );
+    const text = await generateX100Post({ promptAndCsv: "PROMPT" }, cfg, {
+      fetchFn,
+    });
     expect(text).toBe("投稿文だよ");
 
     const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
@@ -82,16 +92,12 @@ describe("generateX100Post", () => {
 
   it("鍵が使えない（401/403）・レート制限（429）・障害（5xx）・接続失敗を、分かる文面で返す。鍵は文面に出さない", async () => {
     const run = (res: Response | Error) =>
-      generateX100Post(
-        { promptAndCsv: "PROMPT" },
-        cfg,
-        {
-          fetchFn: vi.fn().mockImplementation(async () => {
-            if (res instanceof Error) throw res;
-            return res;
-          }),
-        },
-      ).catch((e: Error) => e);
+      generateX100Post({ promptAndCsv: "PROMPT" }, cfg, {
+        fetchFn: vi.fn().mockImplementation(async () => {
+          if (res instanceof Error) throw res;
+          return res;
+        }),
+      }).catch((e: Error) => e);
 
     const e401 = await run(new Response("{}", { status: 401 }));
     expect(e401).toBeInstanceOf(GeminiRequestFailed);
@@ -119,20 +125,16 @@ describe("generateX100Post", () => {
       JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } }),
     );
     await expect(
-      generateX100Post(
-        { promptAndCsv: "PROMPT" },
-        cfg,
-        { fetchFn: vi.fn().mockResolvedValue(blocked) },
-      ),
+      generateX100Post({ promptAndCsv: "PROMPT" }, cfg, {
+        fetchFn: vi.fn().mockResolvedValue(blocked),
+      }),
     ).rejects.toThrow("SAFETY");
 
     const empty = new Response(JSON.stringify({ candidates: [] }));
     await expect(
-      generateX100Post(
-        { promptAndCsv: "PROMPT" },
-        cfg,
-        { fetchFn: vi.fn().mockResolvedValue(empty) },
-      ),
+      generateX100Post({ promptAndCsv: "PROMPT" }, cfg, {
+        fetchFn: vi.fn().mockResolvedValue(empty),
+      }),
     ).rejects.toThrow(GeminiRequestFailed);
   });
 

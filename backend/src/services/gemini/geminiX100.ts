@@ -11,9 +11,17 @@
 // 明示的に後継モデルを指定する。
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
+/**
+ * Google検索つき生成（調べて投稿）に使うモデルの既定値。
+ * 無料枠では「Gemini 3 以降」の検索つき生成の上限が0なので、検索には 2.5 系を使う。
+ */
+export const DEFAULT_GEMINI_SEARCH_MODEL = "gemini-2.5-flash-lite";
+
 export interface GeminiConfig {
   apiKey: string;
   model: string;
+  /** 検索つき生成に使うモデル（省略時は model） */
+  searchModel?: string;
 }
 
 /** 公開の設定が足りない（.env.local に書かれていない）とき */
@@ -30,7 +38,9 @@ export function loadGeminiConfig(
   const apiKey = (env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey) return null;
   const model = (env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
-  return { apiKey, model };
+  const searchModel =
+    (env.GEMINI_SEARCH_MODEL ?? "").trim() || DEFAULT_GEMINI_SEARCH_MODEL;
+  return { apiKey, model, searchModel };
 }
 
 export interface GenerateX100PostInput {
@@ -84,6 +94,8 @@ export interface RequestGeminiOptions {
   /** true なら Google 検索で調べさせてから答えさせる（根拠つき生成） */
   search?: boolean;
   temperature?: number;
+  /** 指定すると cfg.model の代わりにこのモデルを使う */
+  model?: string;
 }
 
 const MAX_SOURCES = 5;
@@ -130,7 +142,7 @@ export async function requestGemini(
 ): Promise<GeminiResult> {
   const fetchFn = deps.fetchFn ?? fetch;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model ?? cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
 
   let res: Response;
   try {
