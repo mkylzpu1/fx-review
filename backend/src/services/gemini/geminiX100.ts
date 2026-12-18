@@ -2,6 +2,9 @@
  * 100日チャレンジのX投稿文を、Gemini APIに生成させる。
  * 鍵（APIキー）は手元の backend/.env.local にだけ置く。AWSのLambdaでは動かさない（手元の同期サーバー用）。
  * 考え方は kvPublisher.ts と同じ（鍵を画面側に渡さず、手元のサーバーだけが持つ）。
+ *
+ * Gemini API の呼び出し本体は requestGemini() にまとめてあり、
+ * 徳さん口調のX投稿（tokuPost.ts）も同じ関数を使う。
  */
 
 // gemini-2.5-flash は廃止済み（自動で gemini-3.5-flash-lite にルーティングされる）。
@@ -58,9 +61,32 @@ interface GeminiApiResponse {
   candidates?: {
     content?: { parts?: { text?: string }[] };
     finishReason?: string;
+    groundingMetadata?: {
+      groundingChunks?: { web?: { uri?: string; title?: string } }[];
+    };
   }[];
   promptFeedback?: { blockReason?: string };
 }
+
+/** Google検索で調べたときの参照元（人が内容を確かめるために画面へ出す） */
+export interface GeminiSource {
+  title: string;
+  uri: string;
+}
+
+export interface GeminiResult {
+  text: string;
+  /** search を有効にしたときだけ入る。重複は除き、最大5件 */
+  sources: GeminiSource[];
+}
+
+export interface RequestGeminiOptions {
+  /** true なら Google 検索で調べさせてから答えさせる（根拠つき生成） */
+  search?: boolean;
+  temperature?: number;
+}
+
+const MAX_SOURCES = 5;
 
 /** 生成結果の前後の空白・コードフェンス・囲み引用符を落とす */
 export function cleanGeneratedText(raw: string): string {
@@ -77,17 +103,32 @@ export function cleanGeneratedText(raw: string): string {
   return text;
 }
 
+function pickSources(json: GeminiApiResponse): GeminiSource[] {
+  const chunks =
+    json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const seen = new Set<string>();
+  const sources: GeminiSource[] = [];
+  for (const c of chunks) {
+    const uri = c.web?.uri;
+    if (!uri || seen.has(uri)) continue;
+    seen.add(uri);
+    sources.push({ title: c.web?.title || uri, uri });
+    if (sources.length >= MAX_SOURCES) break;
+  }
+  return sources;
+}
+
 /**
- * Gemini APIを呼び出し、100日チャレンジ用のX投稿文を1件生成する。
- * promptAndCsv（指示書＋CSV）に、却下時は修正指示と前回の生成結果も添えて渡す。
+ * Gemini APIを呼び出し、テキストを1件生成する（エラーは分かる文面の GeminiRequestFailed にする）。
+ * 鍵はエラー文面に出さない。
  */
-export async function generateX100Post(
-  input: GenerateX100PostInput,
+export async function requestGemini(
+  userText: string,
   cfg: GeminiConfig,
+  opts: RequestGeminiOptions = {},
   deps: { fetchFn?: typeof fetch } = {},
-): Promise<string> {
+): Promise<GeminiResult> {
   const fetchFn = deps.fetchFn ?? fetch;
-  const userText = buildGeminiUserText(input);
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
 
@@ -98,7 +139,8 @@ export async function generateX100Post(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: userText }] }],
-        generationConfig: { temperature: 0.7 },
+        generationConfig: { temperature: opts.temperature ?? 0.7 },
+        ...(opts.search ? { tools: [{ google_search: {} }] } : {}),
       }),
     });
   } catch {
@@ -148,10 +190,31 @@ export async function generateX100Post(
     );
   }
 
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  // 検索つきの応答は本文が複数のpartに分かれることがあるので、テキストをすべてつなぐ
+  const text = (json.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => p.text ?? "")
+    .join("");
   if (!text) {
     throw new GeminiRequestFailed("Geminiから投稿文を取得できませんでした");
   }
 
-  return cleanGeneratedText(text);
+  return { text: cleanGeneratedText(text), sources: pickSources(json) };
+}
+
+/**
+ * Gemini APIを呼び出し、100日チャレンジ用のX投稿文を1件生成する。
+ * promptAndCsv（指示書＋CSV）に、却下時は修正指示と前回の生成結果も添えて渡す。
+ */
+export async function generateX100Post(
+  input: GenerateX100PostInput,
+  cfg: GeminiConfig,
+  deps: { fetchFn?: typeof fetch } = {},
+): Promise<string> {
+  const { text } = await requestGemini(
+    buildGeminiUserText(input),
+    cfg,
+    {},
+    deps,
+  );
+  return text;
 }

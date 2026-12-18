@@ -182,6 +182,97 @@ describe("評価用HTMLの公開（/share）", () => {
   });
 });
 
+describe("徳さん口調のX投稿文生成（/gemini-toku-post）", () => {
+  const result = {
+    text: "徳さんの投稿 #FX",
+    sources: [{ title: "A社", uri: "https://a.example" }],
+  };
+  const gen = vi.fn().mockResolvedValue(result);
+  const body = { mode: "research", text: "調べて", level: 4 };
+
+  async function startToku(fn?: typeof gen) {
+    const server = createSyncServer(vi.fn(), undefined, undefined, fn);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    close = () => new Promise((r) => server.close(() => r()));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/gemini-toku-post`;
+  }
+
+  it("許可したオリジンからのPOSTで生成し、テキストと参照元を返す", async () => {
+    gen.mockClear();
+    const url = await startToku(gen);
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, ...result });
+    expect(gen).toHaveBeenCalledWith({ ...body, revision: undefined });
+  });
+
+  it("revision（前回結果＋修正指示）を渡せる", async () => {
+    gen.mockClear();
+    const url = await startToku(gen);
+    const revision = { previousText: "前回の文", instruction: "もっと短く" };
+    await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify({ ...body, revision }),
+    });
+    expect(gen).toHaveBeenCalledWith({ ...body, revision });
+  });
+
+  it("許可していないオリジンは403。入力が不正なら400で、生成しない", async () => {
+    gen.mockClear();
+    const url = await startToku(gen);
+    const bad = await post(url, {
+      origin: "http://evil.example",
+      body: JSON.stringify(body),
+    });
+    expect(bad.status).toBe(403);
+
+    for (const invalid of [
+      {},
+      { ...body, mode: "x" },
+      { ...body, level: 9 },
+      { ...body, text: "" },
+    ]) {
+      const res = await post(url, {
+        origin: ORIGIN,
+        body: JSON.stringify(invalid),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(gen).not.toHaveBeenCalled();
+  });
+
+  it("設定が無いときは、設定の場所を案内して503", async () => {
+    const url = await startToku(undefined);
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { message: string }).message).toContain(
+      ".env.local",
+    );
+  });
+
+  it("生成に失敗したときは502で、理由の文面を返す", async () => {
+    const { GeminiRequestFailed } =
+      await import("../../../src/services/gemini/geminiX100");
+    const url = await startToku(
+      vi.fn().mockRejectedValue(new GeminiRequestFailed("鍵が使えません")),
+    );
+    const res = await post(url, {
+      origin: ORIGIN,
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { message: string }).message).toBe(
+      "鍵が使えません",
+    );
+  });
+});
+
 describe("100日チャレンジのX投稿文生成（/gemini-x100）", () => {
   const gen = vi.fn().mockResolvedValue("生成された投稿文");
 

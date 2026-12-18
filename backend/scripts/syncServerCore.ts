@@ -16,6 +16,11 @@ import {
   GeminiRequestFailed,
   type GenerateX100PostInput,
 } from "../src/services/gemini/geminiX100";
+import {
+  parseTokuPostBody,
+  type GenerateTokuPostInput,
+  type TokuPostResult,
+} from "../src/services/gemini/tokuPost";
 import type { SyncSummary } from "./syncRunner";
 
 export const ALLOWED_ORIGINS = new Set([
@@ -44,6 +49,11 @@ export type PublishShare = (html: string) => Promise<PublishResult>;
 /** 100日チャレンジのX投稿文をGeminiに生成させる（設定が無いときは GeminiNotConfigured を投げる） */
 export type GenerateX100Post = (input: GenerateX100PostInput) => Promise<string>;
 
+/** 徳さん口調のX投稿文（言い換え／調べて投稿）をGeminiに生成させる（設定が無いときは GeminiNotConfigured を投げる） */
+export type GenerateTokuPost = (
+  input: GenerateTokuPostInput,
+) => Promise<TokuPostResult>;
+
 function readBody(
   req: http.IncomingMessage,
   maxBytes: number = MAX_BODY_BYTES,
@@ -69,6 +79,7 @@ export function createSyncServer(
   run: RunSync,
   publish?: PublishShare,
   generateX100Post?: GenerateX100Post,
+  generateTokuPost?: GenerateTokuPost,
 ): http.Server {
   let running = false;
 
@@ -90,7 +101,12 @@ export function createSyncServer(
       res.end(JSON.stringify(body));
     };
 
-    if (req.url !== "/sync" && req.url !== "/share" && req.url !== "/gemini-x100")
+    if (
+      req.url !== "/sync" &&
+      req.url !== "/share" &&
+      req.url !== "/gemini-x100" &&
+      req.url !== "/gemini-toku-post"
+    )
       return send(404, { ok: false, message: "not found" });
     if (!allowed) return send(403, { ok: false, message: "forbidden origin" });
     if (req.method === "OPTIONS") return send(204, {});
@@ -177,6 +193,41 @@ export function createSyncServer(
           revision,
         });
         send(200, { ok: true, text });
+      } catch (e) {
+        send(e instanceof GeminiNotConfigured ? 503 : 502, {
+          ok: false,
+          message:
+            e instanceof GeminiRequestFailed || e instanceof GeminiNotConfigured
+              ? e.message
+              : "生成できませんでした",
+        });
+      }
+      return;
+    }
+
+    // 徳さん口調のX投稿文（言い換え／調べて投稿）。同期とは別の処理。同時に動いてもよい
+    if (req.url === "/gemini-toku-post") {
+      let parsedBody: ReturnType<typeof parseTokuPostBody>;
+      try {
+        const text = await readBody(req, MAX_GEMINI_BODY_BYTES);
+        parsedBody = parseTokuPostBody(JSON.parse(text));
+      } catch {
+        return send(400, {
+          ok: false,
+          message: "リクエストを読めませんでした",
+        });
+      }
+      if (!parsedBody.ok)
+        return send(400, { ok: false, message: parsedBody.message });
+      if (!generateTokuPost)
+        return send(503, {
+          ok: false,
+          message:
+            "Geminiの設定がまだです。backend/.env.local に GEMINI_API_KEY を書いて、サーバーを再起動してください",
+        });
+      try {
+        const result = await generateTokuPost(parsedBody.input);
+        send(200, { ok: true, text: result.text, sources: result.sources });
       } catch (e) {
         send(e instanceof GeminiNotConfigured ? 503 : 502, {
           ok: false,
