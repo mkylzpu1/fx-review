@@ -9,10 +9,13 @@ export function TokuLevelPicker({
   value,
   onChange,
   disabled,
+  rewriteOnly,
 }: {
   value: TokuLevelChoice;
   onChange: (v: TokuLevelChoice) => void;
   disabled?: boolean;
+  /** 言い換えモード：レベルは言葉づかいの荒さだけに効く */
+  rewriteOnly?: boolean;
 }) {
   const hint =
     value === "random"
@@ -54,6 +57,11 @@ export function TokuLevelPicker({
         </button>
       </div>
       {hint && <p className="text-xs text-ink-mute">{hint}</p>}
+      {rewriteOnly && (
+        <p className="text-xs text-ink-mute">
+          言い換えでは、言葉づかいの荒さだけが変わります（内容は足しません）。
+        </p>
+      )}
       {strong && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
           強い言葉が出ることがあります。投稿前に必ず内容を確認してください。

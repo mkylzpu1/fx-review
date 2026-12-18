@@ -177,6 +177,7 @@ export function TokuPostPanel() {
         value={levelChoice}
         onChange={setLevelChoice}
         disabled={busy}
+        rewriteOnly={!asInstruction}
       />
 
       {flow.stage === "idle" || flow.stage === "posted" ? (
