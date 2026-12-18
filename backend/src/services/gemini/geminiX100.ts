@@ -163,8 +163,10 @@ export async function requestGemini(
       );
     }
     if (res.status === 429) {
+      // 429 は「回数の制限」だけでなく、検索つき生成の枠が無いときにも返る。
+      // 原因を切り分けられるよう、Gemini側の説明をそのまま添える
       throw new GeminiRequestFailed(
-        "Geminiのレート制限に達しました。しばらく待ってから試してください",
+        `Geminiのレート制限に達しました。しばらく待ってから試してください${detail ? `（Gemini: ${detail.slice(0, 300)}）` : ""}`,
       );
     }
     if (res.status >= 500) {
