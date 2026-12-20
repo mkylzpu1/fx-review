@@ -39,11 +39,14 @@ const sentBody = (fetchFn: ReturnType<typeof vi.fn>): SentBody =>
   );
 
 describe("buildTokuPostPrompt", () => {
-  it("トレードジョークの設定は指示モードだけに入り、言い換えには入らない", () => {
-    const r = buildTokuPostPrompt({ mode: "research", text: "お題", level: 2 });
-    const w = buildTokuPostPrompt({ mode: "rewrite", text: "お題", level: 2 });
-    expect(r).toContain("トレードジョーク");
-    expect(r).toContain("おにぎりロング");
+  it("トレードジョークは、指示モードでhumorがONのときだけ入る", () => {
+    const base = { text: "お題", level: 2 as const };
+    const on = buildTokuPostPrompt({ ...base, mode: "research", humor: true });
+    const off = buildTokuPostPrompt({ ...base, mode: "research" });
+    const w = buildTokuPostPrompt({ ...base, mode: "rewrite", humor: true });
+    expect(on).toContain("トレードジョーク");
+    expect(on).toContain("おにぎりロング");
+    expect(off).not.toContain("トレードジョーク");
     expect(w).not.toContain("トレードジョーク");
   });
 
@@ -196,7 +199,13 @@ describe("parseTokuPostBody", () => {
   it("正しい入力は整えて通す", () => {
     expect(parseTokuPostBody(ok)).toEqual({
       ok: true,
-      input: { mode: "rewrite", text: "文", level: 3, revision: undefined },
+      input: {
+        mode: "rewrite",
+        text: "文",
+        level: 3,
+        humor: false,
+        revision: undefined,
+      },
     });
   });
 

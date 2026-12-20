@@ -72,6 +72,7 @@ describe("徳さん口調でX投稿パネル", () => {
       mode: "rewrite",
       text: "今日は損切りできなかった",
       level: 4,
+      humor: false,
     });
     expect(screen.getByText(/辛口レベル: 超激辛/)).toBeInTheDocument();
   });
@@ -96,6 +97,32 @@ describe("徳さん口調でX投稿パネル", () => {
       text: "今の日本の政府に物申して",
     });
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("お笑いは「指示として扱う」がONのときだけ選べ、ONで送ると humor: true になる", async () => {
+    const fetchFn = stubFetch(() =>
+      generateOk("ワシはな、おにぎりロングや #FX"),
+    );
+    renderPanel();
+    const humor = screen.getByRole("checkbox", { name: /お笑いを入れる/ });
+    expect(humor).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: /指示として扱う/ }),
+    );
+    expect(humor).toBeEnabled();
+    await userEvent.click(humor);
+    await userEvent.type(
+      screen.getByLabelText("徳さんに考えを言わせたいこと（指示）"),
+      "お昼ごはん",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "徳さんの考えを投稿文にする" }),
+    );
+    await screen.findByLabelText("生成された投稿文");
+    expect(lastTokuBody(fetchFn)).toMatchObject({
+      mode: "research",
+      humor: true,
+    });
   });
 
   it("ランダムを選ぶと、引いたレベルで生成し、その名前を画面に出す", async () => {

@@ -85,12 +85,8 @@ describe("PF・連敗", () => {
   });
 
   it("直近からの連敗。直近が勝ちなら0、建値は無視して続きを見る", () => {
-    expect(
-      currentLossStreak([t(1, 5, 1), t(2, -1, -1), t(3, -2, -1)]),
-    ).toBe(2);
-    expect(
-      currentLossStreak([t(1, -1, -1), t(2, -2, -1), t(3, 5, 1)]),
-    ).toBe(0);
+    expect(currentLossStreak([t(1, 5, 1), t(2, -1, -1), t(3, -2, -1)])).toBe(2);
+    expect(currentLossStreak([t(1, -1, -1), t(2, -2, -1), t(3, 5, 1)])).toBe(0);
     expect(currentLossStreak([])).toBe(0);
   });
 
@@ -241,11 +237,7 @@ describe("groupByPnl（損益・勝率は全件、Rの有無を問わない）",
       t(2, -5, -1, -500),
       t(3, 3, 1, 300),
     ];
-    const groups = groupByPnl(
-      trades,
-      () => ["a"],
-      [{ key: "a", label: "A" }],
-    );
+    const groups = groupByPnl(trades, () => ["a"], [{ key: "a", label: "A" }]);
     expect(groups).toEqual([
       {
         key: "a",
@@ -260,14 +252,10 @@ describe("groupByPnl（損益・勝率は全件、Rの有無を問わない）",
   });
 
   it("件数0の区分は結果から除く", () => {
-    const groups = groupByPnl(
-      [t(1, 1, 1, 100)],
-      () => ["a"],
-      [
-        { key: "a", label: "A" },
-        { key: "b", label: "B" },
-      ],
-    );
+    const groups = groupByPnl([t(1, 1, 1, 100)], () => ["a"], [
+      { key: "a", label: "A" },
+      { key: "b", label: "B" },
+    ]);
     expect(groups.map((g) => g.key)).toEqual(["a"]);
   });
 });

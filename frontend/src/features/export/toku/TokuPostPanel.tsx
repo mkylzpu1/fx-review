@@ -38,6 +38,7 @@ type Flow =
 export function TokuPostPanel() {
   const [input, setInput] = useState("");
   const [asInstruction, setAsInstruction] = useState(false);
+  const [humor, setHumor] = useState(false);
   const [levelChoice, setLevelChoice] = useState<TokuLevelChoice>(3);
   const [flow, setFlow] = useState<Flow>({ stage: "idle" });
   const [draft, setDraft] = useState("");
@@ -62,6 +63,7 @@ export function TokuPostPanel() {
         mode,
         text: input.trim(),
         level,
+        humor: asInstruction && humor,
         revision: opts
           ? { previousText: draft, instruction: opts.instruction }
           : undefined,
@@ -169,6 +171,25 @@ export function TokuPostPanel() {
             </span>
             <span className="block text-xs text-ink-mute">
               ONにすると、言い換えではなく、入力を「お題・指示」として、徳さん（Gemini）自身の考えを投稿文にします。Web検索はしないので、最新の事実は含まれません。
+            </span>
+          </span>
+        </label>
+        <label
+          className={`flex min-h-touch items-start gap-3 ${asInstruction ? "cursor-pointer" : "opacity-50"}`}
+        >
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={asInstruction && humor}
+            disabled={busy || !asInstruction}
+            onChange={() => setHumor((v) => !v)}
+          />
+          <span>
+            <span className="block text-sm font-bold">
+              お笑いを入れる（トレードジョーク）
+            </span>
+            <span className="block text-xs text-ink-mute">
+              「おにぎりロングした」のような、FX用語を日常にかぶせたジョークを入れます。上のチェックをONにしたときだけ使えます。
             </span>
           </span>
         </label>

@@ -101,7 +101,9 @@ describe("parseAiResponse", () => {
         "2. 連敗3回で終了",
       ].join("\n"),
     );
-    expect(r.sections.map((s) => s.heading)).toEqual(["勝ちと負けを分ける条件"]);
+    expect(r.sections.map((s) => s.heading)).toEqual([
+      "勝ちと負けを分ける条件",
+    ]);
     expect(r.improvements.map((i) => i.text)).toEqual([
       "SLを必ず入れる",
       "連敗3回で終了",

@@ -18,6 +18,8 @@ export interface GenerateTokuInput {
   /** rewrite: 言い換えたい文 / research: 徳さんに考えを言わせたいお題・指示 */
   text: string;
   level: TokuLevel;
+  /** お笑い（トレードジョーク）を入れる（指示モードのみ有効） */
+  humor?: boolean;
   /** 却下して修正を求めた場合、その指示と直前の生成結果 */
   revision?: { previousText: string; instruction: string };
 }

@@ -27,6 +27,8 @@ export interface GenerateTokuPostInput {
   /** rewrite: 言い換えたい文 / research: 徳さんに考えを言わせたいお題・指示 */
   text: string;
   level: TokuLevel;
+  /** お笑い（トレードジョーク）を入れる。research のときだけ効く */
+  humor?: boolean;
   /** 却下して修正を求めた場合、その指示と直前の生成結果 */
   revision?: { previousText: string; instruction: string };
 }
@@ -107,7 +109,7 @@ export function buildTokuPostPrompt(input: GenerateTokuPostInput): string {
 - ハッシュタグは、入力に出てくる語・話題だけから作る。入力にない話題のタグは付けない。`;
 
   const humor =
-    input.mode === "research"
+    input.mode === "research" && input.humor
       ? `
 
 # 徳さんのお笑い設定（トレードジョーク）
@@ -217,6 +219,7 @@ export function parseTokuPostBody(raw: unknown): ParsedTokuPostBody {
       mode: b.mode as TokuMode,
       text: b.text.trim(),
       level: b.level as TokuLevel,
+      humor: b.humor === true,
       revision,
     },
   };

@@ -202,9 +202,8 @@ describe("期間ラベル（from/to指定）", () => {
 
   it("JSONのrangeにはfrom/to/labelを入れる", () => {
     const j = JSON.parse(
-      buildExport(
-        input({ format: "json", from: "2026-10-01T00:00:00Z" }),
-      ).content,
+      buildExport(input({ format: "json", from: "2026-10-01T00:00:00Z" }))
+        .content,
     );
     expect(j.range).toEqual({
       from: "2026-10-01T00:00:00Z",

@@ -206,7 +206,11 @@ describe("徳さん口調のX投稿文生成（/gemini-toku-post）", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, ...result });
-    expect(gen).toHaveBeenCalledWith({ ...body, revision: undefined });
+    expect(gen).toHaveBeenCalledWith({
+      ...body,
+      humor: false,
+      revision: undefined,
+    });
   });
 
   it("revision（前回結果＋修正指示）を渡せる", async () => {
@@ -217,7 +221,7 @@ describe("徳さん口調のX投稿文生成（/gemini-toku-post）", () => {
       origin: ORIGIN,
       body: JSON.stringify({ ...body, revision }),
     });
-    expect(gen).toHaveBeenCalledWith({ ...body, revision });
+    expect(gen).toHaveBeenCalledWith({ ...body, humor: false, revision });
   });
 
   it("許可していないオリジンは403。入力が不正なら400で、生成しない", async () => {
