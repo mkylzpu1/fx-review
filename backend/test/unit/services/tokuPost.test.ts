@@ -39,6 +39,14 @@ const sentBody = (fetchFn: ReturnType<typeof vi.fn>): SentBody =>
   );
 
 describe("buildTokuPostPrompt", () => {
+  it("トレードジョークの設定は指示モードだけに入り、言い換えには入らない", () => {
+    const r = buildTokuPostPrompt({ mode: "research", text: "お題", level: 2 });
+    const w = buildTokuPostPrompt({ mode: "rewrite", text: "お題", level: 2 });
+    expect(r).toContain("トレードジョーク");
+    expect(r).toContain("おにぎりロング");
+    expect(w).not.toContain("トレードジョーク");
+  });
+
   it("言い換え: 入力・辛口レベル・ハッシュタグの指示を含み、検索の指示は含まない", () => {
     const p = buildTokuPostPrompt({
       mode: "rewrite",
